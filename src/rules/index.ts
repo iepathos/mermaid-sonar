@@ -131,5 +131,5 @@ export async function runRules(
   return issues;
 }
 
-// Re-export types
+/** Core rule system types for defining and implementing validation rules */
 export type { Rule, Issue, RuleConfig, Severity } from './types';

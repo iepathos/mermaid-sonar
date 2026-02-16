@@ -1,30 +1,58 @@
 /**
  * Mermaid-Sonar: Complexity analyzer and readability linter for Mermaid diagrams
  *
- * Main exports for programmatic usage
+ * Provides tools for extracting Mermaid diagrams from markdown files,
+ * analyzing their structural complexity, and validating against
+ * research-backed readability heuristics.
+ *
+ * @example
+ * ```typescript
+ * import { analyzeDiagramFileWithRules, loadConfig } from 'mermaid-sonar';
+ *
+ * const config = await loadConfig();
+ * const results = await analyzeDiagramFileWithRules('./docs/architecture.md', config);
+ *
+ * for (const result of results) {
+ *   console.log(`Diagram at line ${result.diagram.startLine}:`);
+ *   console.log(`  Nodes: ${result.metrics.nodeCount}`);
+ *   console.log(`  Issues: ${result.issues?.length ?? 0}`);
+ * }
+ * ```
+ *
+ * @packageDocumentation
  */
 
-// Re-export types
+/** Diagram extraction types */
 export type { Diagram, DiagramType } from './extractors/types';
+
+/** Analysis and metrics types */
 export type { Metrics, AnalysisResult } from './analyzers/types';
+
+/** Rule system types */
 export type { Issue, Severity, Rule, RuleConfig } from './rules';
+
+/** Configuration types */
 export type { Config, PartialConfig } from './config';
+
+/** Reporter types for output formatting */
 export type { Reporter, OutputFormat, Summary, JSONOutput } from './reporters';
 
-// Re-export extraction functions
+/** Extract Mermaid diagrams from markdown content or files */
 export { extractDiagrams, extractDiagramsFromFile } from './extractors/markdown';
 
-// Re-export analysis functions
+/** Analyze diagram structure and calculate complexity metrics */
 export { analyzeStructure } from './analyzers/structure';
 
-// Re-export configuration functions
+/** Configuration loading and defaults */
 export { loadConfig, loadConfigSync, defaultConfig } from './config';
 
-// Re-export rule functions
+/** Rule execution and registry access */
 export { runRules, getAllRules, getRule } from './rules';
 
-// Re-export reporter functions
+/** Reporter factory and summary generation */
 export { createReporter, generateSummary } from './reporters';
+
+/** Built-in reporter implementations for various output formats */
 export {
   ConsoleReporter,
   JSONReporter,
