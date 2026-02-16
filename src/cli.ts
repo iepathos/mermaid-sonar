@@ -11,12 +11,18 @@ import { analyzeDiagramFileWithRules } from './index';
 import { readFileSync } from 'fs';
 import { writeFile } from 'fs/promises';
 import chalk from 'chalk';
-import type { AnalysisResult } from './analyzers/types';
 import type { OutputFormat } from './reporters/types';
 import { createReporter, generateSummary } from './reporters';
 import { findFiles } from './cli/files';
 import { determineExitCode, ExitCode } from './cli/exit-codes';
 import { loadConfigSync } from './config';
+import {
+  mergeConfigWithViewportOptions,
+  analyzeFiles,
+  extractSuccessfulResults,
+  extractErrors,
+  buildAnalysisOutput,
+} from './cli/runner';
 
 // Read package.json for version
 const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf-8'));
@@ -40,7 +46,41 @@ interface CLIOptions {
 }
 
 /**
+ * Logs file analysis errors to console
+ */
+function logFileErrors(
+  errors: Array<{ filePath: string; error: Error }>,
+  quiet: boolean
+): void {
+  if (quiet) return;
+  for (const { filePath, error } of errors) {
+    console.error(chalk.red(`Error analyzing ${filePath}: ${error.message}`));
+  }
+}
+
+/**
+ * Writes analysis output to file or stdout
+ */
+async function writeOutput(
+  output: string,
+  outputPath: string | undefined,
+  quiet: boolean
+): Promise<void> {
+  if (outputPath) {
+    await writeFile(outputPath, output, 'utf-8');
+    if (!quiet) {
+      console.log(chalk.green(`Report written to ${outputPath}`));
+    }
+  } else {
+    console.log(output);
+  }
+}
+
+/**
  * Main CLI function
+ *
+ * Orchestrates the analysis workflow using extracted pure functions.
+ * All business logic is delegated to testable functions in ./cli/runner.ts
  */
 async function runCLI(files: string[], options: CLIOptions): Promise<number> {
   const startTime = Date.now();
@@ -63,42 +103,27 @@ async function runCLI(files: string[], options: CLIOptions): Promise<number> {
       console.log(chalk.dim(`Analyzing ${filePaths.length} file(s)...\n`));
     }
 
-    // Load configuration
-    let config = options.config ? loadConfigSync(options.config) : loadConfigSync();
+    // Load and merge configuration with CLI options
+    const baseConfig = options.config ? loadConfigSync(options.config) : loadConfigSync();
+    const config = mergeConfigWithViewportOptions(baseConfig, {
+      viewportProfile: options.viewportProfile,
+      maxWidth: options.maxWidth,
+      maxHeight: options.maxHeight,
+    });
 
-    // Apply CLI viewport overrides if provided
-    if (options.viewportProfile || options.maxWidth || options.maxHeight) {
-      config = {
-        ...config,
-        viewport: {
-          ...config.viewport,
-          ...(options.viewportProfile && { profile: options.viewportProfile }),
-          ...(options.maxWidth && { maxWidth: options.maxWidth }),
-          ...(options.maxHeight && { maxHeight: options.maxHeight }),
-        },
-      };
-    }
+    // Analyze all files using extracted function
+    const fileResults = await analyzeFiles(
+      filePaths,
+      config,
+      { noRules: options.noRules },
+      analyzeDiagramFileWithRules
+    );
 
-    // Analyze all files
-    const allResults: AnalysisResult[] = [];
+    // Log any file-level errors
+    logFileErrors(extractErrors(fileResults), options.quiet);
 
-    for (const filePath of filePaths) {
-      try {
-        const results = options.noRules
-          ? (await analyzeDiagramFileWithRules(filePath, config)).map((r) => ({ ...r, issues: [] }))
-          : await analyzeDiagramFileWithRules(filePath, config);
-
-        allResults.push(...results);
-      } catch (error) {
-        if (!options.quiet) {
-          console.error(
-            chalk.red(
-              `Error analyzing ${filePath}: ${error instanceof Error ? error.message : 'Unknown error'}`
-            )
-          );
-        }
-      }
-    }
+    // Extract successful results
+    const allResults = extractSuccessfulResults(fileResults);
 
     if (allResults.length === 0) {
       if (!options.quiet) {
@@ -107,23 +132,15 @@ async function runCLI(files: string[], options: CLIOptions): Promise<number> {
       return ExitCode.SUCCESS;
     }
 
-    // Generate summary
-    const duration = Date.now() - startTime;
-    const summary = generateSummary(allResults, duration);
+    // Build analysis output using extracted function
+    const { results, summary } = buildAnalysisOutput(fileResults, startTime, generateSummary);
 
     // Format output
     const reporter = createReporter(options.format, packageJson.version);
-    const output = reporter.format(allResults, summary);
+    const output = reporter.format(results, summary);
 
-    // Write output
-    if (options.output) {
-      await writeFile(options.output, output, 'utf-8');
-      if (!options.quiet) {
-        console.log(chalk.green(`Report written to ${options.output}`));
-      }
-    } else {
-      console.log(output);
-    }
+    // Write output (I/O at the edge)
+    await writeOutput(output, options.output, options.quiet);
 
     // Determine exit code
     return determineExitCode(summary, {
